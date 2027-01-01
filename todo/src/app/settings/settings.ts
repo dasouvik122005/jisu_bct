@@ -2,7 +2,7 @@ import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Auth, SECURITY_QUESTIONS } from '../services/auth';
+import { Auth } from '../services/auth';
 
 @Component({
   selector: 'app-settings',
@@ -12,9 +12,7 @@ import { Auth, SECURITY_QUESTIONS } from '../services/auth';
   styleUrl: './settings.css'
 })
 export class Settings implements OnInit {
-  securityQuestions = SECURITY_QUESTIONS;
-  user: any = { name: '', email: '', securityQuestion: '', securityAnswer: '' };
-  hasSecurityQuestion = false;
+  user: any = { name: '', email: '' };
   isLoading = true;
   isSaving = false;
   isDeleting = false;
@@ -36,12 +34,9 @@ export class Settings implements OnInit {
     this.isLoading = true;
     this.authService.getProfile().subscribe({
       next: (data) => {
-        this.hasSecurityQuestion = Boolean(data.securityQuestion);
         this.user = {
           name: data.name,
           email: data.email,
-          securityQuestion: data.securityQuestion || SECURITY_QUESTIONS[0],
-          securityAnswer: '',
         };
         this.isLoading = false;
         this.cdr.markForCheck();
@@ -65,12 +60,9 @@ export class Settings implements OnInit {
 
     this.authService.updateProfile(this.user).subscribe({
       next: (data) => {
-        this.hasSecurityQuestion = Boolean(data.securityQuestion);
         this.user = {
           name: data.name,
           email: data.email,
-          securityQuestion: data.securityQuestion || this.user.securityQuestion,
-          securityAnswer: '',
         };
         this.isSaving = false;
         this.successMessage = 'Profile updated successfully!';

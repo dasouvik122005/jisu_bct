@@ -12,7 +12,7 @@ import { Auth } from '../services/auth';
 })
 export class ResetPassword implements OnInit {
   token = '';
-  hasQueryToken = signal(false);
+  hasResetToken = signal(false);
   password = '';
   confirmPassword = '';
 
@@ -31,13 +31,23 @@ export class ResetPassword implements OnInit {
   ) {}
 
   ngOnInit() {
-    this.route.queryParamMap.subscribe((params) => {
-      const urlToken = params.get('token') || '';
-      if (urlToken) {
-        this.token = urlToken;
-        this.hasQueryToken.set(true);
-      }
-    });
+    const urlToken =
+      this.route.snapshot.queryParamMap.get('token') ||
+      new URLSearchParams(this.route.snapshot.fragment || '').get('token') ||
+      '';
+    if (urlToken) {
+      this.token = urlToken;
+      this.hasResetToken.set(true);
+      this.removeResetTokenFromUrl();
+    }
+  }
+
+  private removeResetTokenFromUrl() {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('token');
+    url.hash = '';
+    window.history.replaceState({}, document.title, `${url.pathname}${url.search}`);
   }
 
   checkPasswordStrength() {
@@ -79,8 +89,8 @@ export class ResetPassword implements OnInit {
       return;
     }
 
-    if (!this.password || this.password.length < 6) {
-      this.errorMessage.set('Password must be at least 6 characters long.');
+    if (!this.password || this.password.length < 8) {
+      this.errorMessage.set('Password must be at least 8 characters long.');
       return;
     }
 

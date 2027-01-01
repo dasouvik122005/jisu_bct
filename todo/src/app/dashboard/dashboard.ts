@@ -1,7 +1,7 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { TaskService } from '../services/task';
+import { Task, TaskPriority, TaskService, TaskSort, TaskStatusFilter } from '../services/task';
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 
 @Component({
@@ -11,20 +11,20 @@ import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-
   templateUrl: './dashboard.html',
   styleUrl: './dashboard.css'
 })
-export class Dashboard implements OnInit {
-  tasks: any[] = [];
+export class Dashboard implements OnInit, OnDestroy {
+  tasks: Task[] = [];
   newTaskTitle = '';
   newTaskDescription = '';
-  newTaskPriority = 'medium';
+  newTaskPriority: TaskPriority = 'medium';
   newTaskCategory = 'General';
   newTaskDueDate = '';
   searchQuery = '';
-  sortBy = 'createdAt';
+  sortBy: TaskSort = 'manual';
 
   isLoading = true;
   error = '';
   
-  currentFilter: 'all' | 'pending' | 'completed' = 'all';
+  currentFilter: TaskStatusFilter = 'all';
 
   // Pagination & Analytics State
   currentPage = 1;
@@ -32,29 +32,62 @@ export class Dashboard implements OnInit {
   totalPages = 1;
   totalTasks = 0;
   totalCompleted = 0;
+  filteredTotal = 0;
   isLoadingMore = false;
+  private requestVersion = 0;
+  private searchTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private taskService: TaskService) {}
 
-  setFilter(filter: 'all' | 'pending' | 'completed') {
+  setFilter(filter: TaskStatusFilter) {
     this.currentFilter = filter;
+    this.loadTasks();
+  }
+
+  setSort(sort: TaskSort) {
+    this.sortBy = sort;
+    this.loadTasks();
+  }
+
+  onSearchChange() {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+    this.searchTimer = setTimeout(() => this.loadTasks(), 250);
   }
 
   ngOnInit() {
     this.loadTasks();
   }
 
+  ngOnDestroy() {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer);
+    }
+    this.requestVersion++;
+  }
+
   loadTasks(isLoadMore = false) {
     if (!isLoadMore) {
       this.isLoading = true;
+      this.isLoadingMore = false;
       this.currentPage = 1;
     } else {
       this.isLoadingMore = true;
       this.currentPage++;
     }
+    this.error = '';
 
-    this.taskService.getTasks(this.currentPage, this.limit).subscribe({
-      next: (data: any) => {
+    const requestVersion = ++this.requestVersion;
+    this.taskService.getTasks(
+      this.currentPage,
+      this.limit,
+      this.currentFilter,
+      this.sortBy,
+      this.searchQuery.trim()
+    ).subscribe({
+      next: (data) => {
+        if (requestVersion !== this.requestVersion) return;
         if (isLoadMore) {
           this.tasks = [...this.tasks, ...data.tasks];
         } else {
@@ -62,12 +95,17 @@ export class Dashboard implements OnInit {
         }
         this.totalTasks = data.total;
         this.totalCompleted = data.totalCompleted;
+        this.filteredTotal = data.filteredTotal;
         this.totalPages = data.pages;
         
         this.isLoading = false;
         this.isLoadingMore = false;
       },
       error: (err) => {
+        if (requestVersion !== this.requestVersion) return;
+        if (isLoadMore) {
+          this.currentPage--;
+        }
         this.error = 'Failed to load tasks.';
         this.isLoading = false;
         this.isLoadingMore = false;
@@ -77,7 +115,7 @@ export class Dashboard implements OnInit {
   }
 
   loadMore() {
-    if (this.currentPage < this.totalPages) {
+    if (!this.isLoadingMore && this.currentPage < this.totalPages) {
       this.loadTasks(true);
     }
   }
@@ -104,13 +142,13 @@ export class Dashboard implements OnInit {
     };
 
     this.taskService.createTask(task).subscribe({
-      next: (newTask) => {
-        this.tasks.unshift(newTask);
+      next: () => {
         this.newTaskTitle = '';
         this.newTaskDescription = '';
         this.newTaskPriority = 'medium';
         this.newTaskCategory = 'General';
         this.newTaskDueDate = '';
+        this.loadTasks();
       },
       error: (err) => {
         this.error = 'Failed to add task.';
@@ -119,9 +157,9 @@ export class Dashboard implements OnInit {
     });
   }
 
-  toggleTaskStatus(task: any) {
+  toggleTaskStatus(task: Task) {
+    const previousStatus = task.status;
     const updatedStatus = task.status === 'completed' ? 'pending' : 'completed';
-    const updatedTask = { ...task, status: updatedStatus };
     
     // Optimistic update
     task.status = updatedStatus;
@@ -134,10 +172,11 @@ export class Dashboard implements OnInit {
     }
 
     this.taskService.updateTask(task._id, { status: updatedStatus }).subscribe({
+      next: () => this.loadTasks(),
       error: (err) => {
         // Revert on error
-        task.status = task.status === 'completed' ? 'pending' : 'completed';
-        if (task.status === 'completed') {
+        task.status = previousStatus;
+        if (previousStatus === 'completed') {
           this.totalCompleted++;
         } else {
           this.totalCompleted--;
@@ -149,14 +188,9 @@ export class Dashboard implements OnInit {
   }
 
   deleteTask(taskId: string) {
-    // Optimistic update
-    const previousTasks = [...this.tasks];
-    this.tasks = this.tasks.filter(t => t._id !== taskId);
-
     this.taskService.deleteTask(taskId).subscribe({
+      next: () => this.loadTasks(),
       error: (err) => {
-        // Revert on error
-        this.tasks = previousTasks;
         this.error = 'Failed to delete task.';
         console.error(err);
       }
@@ -165,10 +199,10 @@ export class Dashboard implements OnInit {
 
   // Editing state
   editingTaskId: string | null = null;
-  editTaskData: any = {};
+  editTaskData: Partial<Task> & { subtasks: Task['subtasks'] } = { subtasks: [] };
   newSubtaskTitle = '';
 
-  startEdit(task: any) {
+  startEdit(task: Task) {
     this.editingTaskId = task._id;
     this.editTaskData = JSON.parse(JSON.stringify(task)); // Deep copy to avoid reference issues
     if (!this.editTaskData.subtasks) {
@@ -194,16 +228,26 @@ export class Dashboard implements OnInit {
     this.editTaskData.subtasks.splice(index, 1);
   }
 
-  toggleSubtask(subtask: any) {
+  toggleSubtask(subtask: Task['subtasks'][number]) {
     subtask.completed = !subtask.completed;
   }
 
-  saveEdit(task: any) {
+  saveEdit(task: Task) {
     const previousTask = { ...task };
     Object.assign(task, this.editTaskData);
     this.editingTaskId = null;
 
-    this.taskService.updateTask(task._id, this.editTaskData).subscribe({
+    const updates = {
+      title: this.editTaskData.title,
+      description: this.editTaskData.description,
+      status: this.editTaskData.status,
+      priority: this.editTaskData.priority,
+      category: this.editTaskData.category,
+      dueDate: this.editTaskData.dueDate || null,
+      subtasks: this.editTaskData.subtasks,
+    };
+    this.taskService.updateTask(task._id, updates).subscribe({
+      next: () => this.loadTasks(),
       error: (err) => {
         Object.assign(task, previousTask);
         this.error = 'Failed to update task.';
@@ -217,56 +261,32 @@ export class Dashboard implements OnInit {
     this.newSubtaskTitle = '';
   }
 
-  get filteredAndSortedTasks() {
-    let filtered = this.tasks;
-
-    // 1. Apply status filter
-    if (this.currentFilter === 'pending') {
-      filtered = filtered.filter(t => t.status !== 'completed');
-    } else if (this.currentFilter === 'completed') {
-      filtered = filtered.filter(t => t.status === 'completed');
-    }
-
-    // 2. Apply search query
-    if (this.searchQuery.trim()) {
-      const q = this.searchQuery.toLowerCase();
-      filtered = filtered.filter(t => 
-        t.title.toLowerCase().includes(q) || 
-        (t.description && t.description.toLowerCase().includes(q)) ||
-        (t.category && t.category.toLowerCase().includes(q))
-      );
-    }
-
-    // 3. Apply sorting
-    filtered = filtered.sort((a, b) => {
-      if (this.sortBy === 'dueDate') {
-        if (!a.dueDate) return 1;
-        if (!b.dueDate) return -1;
-        return new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
-      } else if (this.sortBy === 'priority') {
-        const pMap: any = { 'high': 3, 'medium': 2, 'low': 1 };
-        return (pMap[b.priority] || 0) - (pMap[a.priority] || 0);
-      } else {
-        // Default: createdAt descending
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      }
-    });
-
-    return filtered;
+  get filteredAndSortedTasks(): Task[] {
+    return [...this.tasks];
   }
 
-  get pendingTasks() {
+  get pendingTasks(): Task[] {
     return this.filteredAndSortedTasks.filter(t => t.status !== 'completed');
   }
 
-  get completedTasks() {
+  get completedTasks(): Task[] {
     return this.filteredAndSortedTasks.filter(t => t.status === 'completed');
   }
 
   // Drag and Drop
-  drop(event: CdkDragDrop<any[]>) {
-    // Determine which list is currently visible and being reordered
-    let currentTasksArray = this.currentFilter === 'completed' ? this.completedTasks : this.pendingTasks;
+  get canReorder() {
+    return this.sortBy === 'manual' &&
+      !this.searchQuery.trim() &&
+      this.tasks.length === this.filteredTotal &&
+      this.filteredTotal <= 1000;
+  }
+
+  drop(
+    event: Pick<CdkDragDrop<Task[]>, 'previousIndex' | 'currentIndex'>,
+    status: 'pending' | 'completed'
+  ) {
+    if (!this.canReorder) return;
+    const currentTasksArray = status === 'completed' ? this.completedTasks : this.pendingTasks;
     
     // Perform local reorder
     moveItemInArray(currentTasksArray, event.previousIndex, event.currentIndex);
@@ -275,6 +295,10 @@ export class Dashboard implements OnInit {
     currentTasksArray.forEach((task, index) => {
       task.order = index;
     });
+    this.tasks.sort((first, second) =>
+      (first.order ?? 0) - (second.order ?? 0) ||
+      new Date(second.createdAt).getTime() - new Date(first.createdAt).getTime()
+    );
 
     // Prepare payload for backend
     const reorderPayload = currentTasksArray.map(t => ({
@@ -283,7 +307,7 @@ export class Dashboard implements OnInit {
     }));
 
     // Send to backend
-    this.taskService.reorderTasks(reorderPayload).subscribe({
+    this.taskService.reorderTasks(status, reorderPayload).subscribe({
       error: (err) => {
         this.error = 'Failed to save new order.';
         console.error(err);

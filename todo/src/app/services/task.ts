@@ -1,7 +1,40 @@
 import { Injectable } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+
+export type TaskSort = 'manual' | 'createdAt' | 'dueDate' | 'priority';
+export type TaskStatusFilter = 'all' | 'pending' | 'completed';
+export type TaskStatus = 'pending' | 'in-progress' | 'completed';
+export type TaskPriority = 'low' | 'medium' | 'high';
+
+export interface Task {
+  _id: string;
+  title: string;
+  description: string;
+  subtasks: { title: string; completed: boolean }[];
+  order: number;
+  status: TaskStatus;
+  priority: TaskPriority;
+  category: string;
+  dueDate: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type TaskUpdate = Partial<Pick<
+  Task,
+  'title' | 'description' | 'subtasks' | 'status' | 'priority' | 'category' | 'dueDate'
+>>;
+
+export interface TaskPage {
+  tasks: Task[];
+  total: number;
+  totalCompleted: number;
+  filteredTotal: number;
+  page: number;
+  pages: number;
+}
 
 @Injectable({
   providedIn: 'root'
@@ -11,31 +44,39 @@ export class TaskService {
 
   constructor(private http: HttpClient) {}
 
-  private getHeaders(): HttpHeaders {
-    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : '';
-    return new HttpHeaders({
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
+  getTasks(
+    page: number,
+    limit: number,
+    status: TaskStatusFilter,
+    sort: TaskSort,
+    search: string
+  ): Observable<TaskPage> {
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+      status,
+      sort,
+      search,
     });
+    return this.http.get<TaskPage>(`${this.apiUrl}?${params}`);
   }
 
-  getTasks(page: number = 1, limit: number = 0): Observable<any> {
-    return this.http.get(`${this.apiUrl}?page=${page}&limit=${limit}`, { headers: this.getHeaders() });
+  createTask(task: Pick<Task, 'title' | 'description' | 'priority' | 'category' | 'dueDate'>): Observable<Task> {
+    return this.http.post<Task>(this.apiUrl, task);
   }
 
-  createTask(task: any): Observable<any> {
-    return this.http.post(this.apiUrl, task, { headers: this.getHeaders() });
-  }
-
-  updateTask(id: string, task: any): Observable<any> {
-    return this.http.put(`${this.apiUrl}/${id}`, task, { headers: this.getHeaders() });
+  updateTask(id: string, task: TaskUpdate): Observable<Task> {
+    return this.http.put<Task>(`${this.apiUrl}/${id}`, task);
   }
 
   deleteTask(id: string): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/${id}`, { headers: this.getHeaders() });
+    return this.http.delete(`${this.apiUrl}/${id}`);
   }
 
-  reorderTasks(tasks: {id: string, order: number}[]): Observable<any> {
-    return this.http.put(`${this.apiUrl}/reorder`, { tasks }, { headers: this.getHeaders() });
+  reorderTasks(
+    status: 'pending' | 'completed',
+    tasks: { id: string; order: number }[]
+  ): Observable<any> {
+    return this.http.put(`${this.apiUrl}/reorder`, { status, tasks });
   }
 }

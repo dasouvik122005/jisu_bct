@@ -1,10 +1,8 @@
 import { Component, ChangeDetectorRef } from '@angular/core';
 import { RouterLink, Router } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
-import { environment } from '../../environments/environment';
-import { SECURITY_QUESTIONS } from '../services/auth';
+import { Auth } from '../services/auth';
 
 @Component({
   selector: 'app-register',
@@ -13,14 +11,10 @@ import { SECURITY_QUESTIONS } from '../services/auth';
   styleUrl: './register.css',
 })
 export class Register {
-  securityQuestions = SECURITY_QUESTIONS;
-
   user = {
     name: '',
     email: '',
     password: '',
-    securityQuestion: SECURITY_QUESTIONS[0],
-    securityAnswer: '',
     terms: false
   };
 
@@ -31,7 +25,7 @@ export class Register {
   strengthColor = '';
 
   constructor(
-    private http: HttpClient,
+    private authService: Auth,
     private router: Router,
     private cdr: ChangeDetectorRef
   ) {}
@@ -67,11 +61,10 @@ export class Register {
   }
 
   register() {
-    if (!this.user.securityQuestion || !this.user.securityAnswer.trim()) {
-      this.errorMessage = 'Please select a security question and provide an answer';
+    if (this.user.password.length < 8) {
+      this.errorMessage = 'Password must be at least 8 characters';
       return;
     }
-
     if (!this.user.terms) {
       this.errorMessage = 'You must agree to the terms';
       return;
@@ -80,9 +73,13 @@ export class Register {
     this.errorMessage = '';
     this.successMessage = '';
     
-    this.http.post(`${environment.apiUrl}/auth/register`, this.user)
+    this.authService.register({
+      name: this.user.name,
+      email: this.user.email,
+      password: this.user.password,
+    })
       .subscribe({
-        next: (res: any) => {
+        next: () => {
           this.successMessage = 'Registration successful! Redirecting to login...';
           this.cdr.markForCheck();
           setTimeout(() => {

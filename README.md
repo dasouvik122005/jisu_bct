@@ -25,6 +25,7 @@
 
 ### Authentication & Security
 - **User Registration & Login** — Secure account creation with email and password.
+- **Email Password Recovery** — Short-lived, single-use reset links sent by email.
 - **Password Hashing** — All passwords are hashed using `bcryptjs` before storage.
 - **JWT-Based Authorization** — Stateless authentication with JSON Web Tokens (1-hour expiry).
 - **Route Guards** — Protected client-side routes using Angular's `canActivate` guards.
@@ -147,7 +148,7 @@ BCT_project/
 
 Ensure the following are installed on your system:
 
-- **[Node.js](https://nodejs.org/)** (v18 or later recommended)
+- **[Node.js](https://nodejs.org/)** (v20.19+, v22.12+, or v24+)
 - **[npm](https://www.npmjs.com/)** (comes with Node.js)
 - **[MongoDB](https://www.mongodb.com/)** — A local instance or a [MongoDB Atlas](https://www.mongodb.com/atlas) cloud cluster
 
@@ -180,10 +181,10 @@ Or create `backend/.env` manually with the following variables:
 ```env
 MONGO_URI=your_mongodb_connection_string
 PORT=5000
-JWT_SECRET=your_jwt_secret_key
+JWT_SECRET=your_random_secret_at_least_32_characters
+FRONTEND_URL=http://localhost:4200
 
-# Optional: SMTP settings for sending password reset emails
-# FRONTEND_URL=http://localhost:4200
+# SMTP settings are required to send password reset emails in production.
 # SMTP_HOST=smtp.example.com
 # SMTP_PORT=587
 # SMTP_SECURE=false
@@ -231,11 +232,9 @@ All API routes are prefixed with `/api`. Protected routes require a `Bearer` tok
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register a new user (with optional security question/answer) |
+| `POST` | `/api/auth/register` | Public | Register a new user |
 | `POST` | `/api/auth/login` | Public | Log in and receive a JWT |
-| `POST` | `/api/auth/forgot-password/question` | Public | Look up an account's security question by email |
-| `POST` | `/api/auth/forgot-password/verify` | Public | Verify security answer and issue a reset token |
-| `POST` | `/api/auth/forgot-password` | Public | Request a password reset token/link (email/dev mode) |
+| `POST` | `/api/auth/forgot-password` | Public | Request an email password-reset link |
 | `POST` | `/api/auth/reset-password` | Public | Reset password using a valid reset token |
 | `GET` | `/api/auth/profile` | Protected | Get the authenticated user's profile |
 | `PUT` | `/api/auth/profile` | Protected | Update the authenticated user's profile |
@@ -286,11 +285,13 @@ Content-Type: application/json
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `GET` | `/api/tasks` | Protected | Get tasks with pagination (Query: `?page=1&limit=10`) |
+| `GET` | `/api/tasks` | Protected | Search, filter, sort, and paginate tasks (`page`, `limit` 1–100, `status`, `sort`, `search`) |
 | `POST` | `/api/tasks` | Protected | Create a new task |
-| `PUT` | `/api/tasks/reorder` | Protected | Bulk update task order via drag-and-drop |
+| `PUT` | `/api/tasks/reorder` | Protected | Reorder a complete loaded status list (manual sort only) |
 | `PUT` | `/api/tasks/:id` | Protected | Update a task (including subtasks) by ID |
 | `DELETE` | `/api/tasks/:id` | Protected | Delete a task by ID |
+
+Task list filters are applied on the server before pagination. `status` accepts `all`, `pending`, or `completed`; `sort` accepts `manual`, `createdAt`, `dueDate`, or `priority`. Manual reordering is enabled only when the full, unfiltered status list is loaded, and the server rejects incomplete reorder payloads.
 
 #### Create Task
 
@@ -347,8 +348,12 @@ Content-Type: application/json
 The backend is configured for **Vercel Serverless Functions** via the [`vercel.json`](./backend/vercel.json) configuration:
 
 1. Push the `backend/` directory to a Vercel project.
-2. Set the environment variables (`MONGO_URI`, `PORT`, `JWT_SECRET`) in the Vercel dashboard under **Settings → Environment Variables**.
-3. The API will be deployed automatically on every push.
+2. Set `MONGO_URI`, a randomly generated `JWT_SECRET` (at least 32 characters), and `FRONTEND_URL` to the exact HTTPS frontend origin in the Vercel dashboard under **Settings → Environment Variables**.
+3. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `SMTP_FROM` to enable password recovery emails.
+4. The API will be deployed automatically on every push.
+
+The backend exposes `/health/live` for process liveness and `/health/ready` for database readiness.
+The built-in authentication limiter is per server instance. Configure a provider-level rate limit or shared limiter store for consistent enforcement across serverless instances.
 
 **Production API URL:** `https://todolist-zeta-pink.vercel.app/api`
 
@@ -366,7 +371,7 @@ cd todo
 npm run build
 ```
 
-The output will be in the `dist/todo/` directory, ready for static hosting or SSR deployment.
+For static hosting, publish `dist/todo/browser`. To run the SSR server, use `npm run serve:ssr:todo` after building and deploy the `dist/todo/server` and `dist/todo/browser` output together.
 
 ---
 
@@ -380,6 +385,13 @@ npm test
 ```
 
 Tests are powered by **Vitest** and can be found alongside their components (e.g., `app.spec.ts`, `home.spec.ts`).
+
+### Backend
+
+```bash
+cd backend
+npm test
+```
 
 ---
 
