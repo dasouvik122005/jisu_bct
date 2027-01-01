@@ -168,7 +168,14 @@ cd backend
 npm install
 ```
 
-Create a `.env` file in the `backend/` directory with the following variables:
+Create a `.env` file in the `backend/` directory (or decrypt `backend/.env.enc` using [SOPS](https://github.com/getsops/sops) and your `age` private key):
+
+```bash
+# Option A: Decrypt the committed SOPS-encrypted environment file
+npm run env:decrypt
+```
+
+Or create `backend/.env` manually with the following variables:
 
 ```env
 MONGO_URI=your_mongodb_connection_string
@@ -180,6 +187,7 @@ JWT_SECRET=your_jwt_secret_key
 > ```bash
 > node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
 > ```
+> After updating `backend/.env`, re-encrypt it with `npm run env:encrypt` before committing.
 
 Start the development server:
 
@@ -370,6 +378,8 @@ Tests are powered by **Vitest** and can be found alongside their components (e.g
 |---|---|---|
 | `start` | `npm start` | Start the production server |
 | `dev` | `npm run dev` | Start with Nodemon (auto-reload) |
+| `env:encrypt` | `npm run env:encrypt` | Encrypt `.env` to `.env.enc` with SOPS |
+| `env:decrypt` | `npm run env:decrypt` | Decrypt `.env.enc` to `.env` with SOPS |
 
 ### Frontend (`/todo`)
 

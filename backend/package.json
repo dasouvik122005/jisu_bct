@@ -6,7 +6,9 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "dev": "nodemon server.js",
+    "env:encrypt": "sops encrypt --input-type dotenv --output-type dotenv --output .env.enc .env",
+    "env:decrypt": "sops decrypt --input-type dotenv --output-type dotenv --output .env .env.enc"
   },
   "keywords": [],
   "author": "",
