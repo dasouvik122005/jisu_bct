@@ -37,7 +37,7 @@ describe('ForgotPassword', () => {
   it('should show error when submitting empty email', () => {
     component.email = '   ';
     component.fetchSecurityQuestion();
-    expect(component.errorMessage).toBe('Please enter your email address.');
+    expect(component.errorMessage()).toBe('Please enter your email address.');
   });
 
   it('should advance to step 2 after fetching security question', () => {
@@ -50,14 +50,29 @@ describe('ForgotPassword', () => {
 
     req.flush({ securityQuestion: 'What was the name of your first pet?' });
 
-    expect(component.step).toBe(2);
-    expect(component.securityQuestion).toBe('What was the name of your first pet?');
-    expect(component.isSubmitting).toBe(false);
+    expect(component.step()).toBe(2);
+    expect(component.securityQuestion()).toBe('What was the name of your first pet?');
+    expect(component.isSubmitting()).toBe(false);
+  });
+
+  it('should reset submitting state and show error on 400 response', () => {
+    component.email = 'old@example.com';
+    component.fetchSecurityQuestion();
+    expect(component.isSubmitting()).toBe(true);
+
+    const req = httpMock.expectOne(`${environment.apiUrl}/auth/forgot-password/question`);
+    req.flush(
+      { message: 'No security question is set for this account.' },
+      { status: 400, statusText: 'Bad Request' }
+    );
+
+    expect(component.isSubmitting()).toBe(false);
+    expect(component.errorMessage()).toBe('No security question is set for this account.');
   });
 
   it('should verify security answer and navigate to reset-password with token', () => {
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    component.step = 2;
+    component.step.set(2);
     component.email = 'test@example.com';
     component.securityAnswer = 'Buddy';
     component.verifyAnswer();

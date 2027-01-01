@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectorRef } from '@angular/core';
 import { RouterLink, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -20,7 +20,12 @@ export class Login {
 
   errorMessage = '';
 
-  constructor(private http: HttpClient, private router: Router, private authService: Auth) {}
+  constructor(
+    private http: HttpClient,
+    private router: Router,
+    private authService: Auth,
+    private cdr: ChangeDetectorRef
+  ) {}
 
   login() {
     this.errorMessage = '';
@@ -33,6 +38,7 @@ export class Login {
         },
         error: (err) => {
           this.errorMessage = err.error?.message || 'Login failed';
+          this.cdr.markForCheck();
           alert(this.errorMessage);
         }
       });

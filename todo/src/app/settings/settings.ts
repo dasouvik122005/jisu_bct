@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -22,7 +22,11 @@ export class Settings implements OnInit {
   successMessage = '';
   errorMessage = '';
 
-  constructor(private authService: Auth, private router: Router) {}
+  constructor(
+    private authService: Auth,
+    private router: Router,
+    private cdr: ChangeDetectorRef
+  ) {}
 
   ngOnInit() {
     this.loadProfile();
@@ -40,10 +44,12 @@ export class Settings implements OnInit {
           securityAnswer: '',
         };
         this.isLoading = false;
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.errorMessage = 'Failed to load profile details.';
         this.isLoading = false;
+        this.cdr.markForCheck();
         console.error(err);
       }
     });
@@ -68,15 +74,18 @@ export class Settings implements OnInit {
         };
         this.isSaving = false;
         this.successMessage = 'Profile updated successfully!';
+        this.cdr.markForCheck();
         
         // Hide success message after 3 seconds
         setTimeout(() => {
           this.successMessage = '';
+          this.cdr.markForCheck();
         }, 3000);
       },
       error: (err) => {
         this.isSaving = false;
         this.errorMessage = err.error?.message || 'Failed to update profile.';
+        this.cdr.markForCheck();
         console.error(err);
       }
     });
@@ -105,6 +114,7 @@ export class Settings implements OnInit {
         this.isDeleting = false;
         this.showDeleteModal = false;
         this.errorMessage = err.error?.message || 'Failed to delete account. Please try again.';
+        this.cdr.markForCheck();
         console.error(err);
       }
     });

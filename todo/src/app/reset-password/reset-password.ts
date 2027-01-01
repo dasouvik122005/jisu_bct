@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -12,13 +12,13 @@ import { Auth } from '../services/auth';
 })
 export class ResetPassword implements OnInit {
   token = '';
-  hasQueryToken = false;
+  hasQueryToken = signal(false);
   password = '';
   confirmPassword = '';
 
-  isSubmitting = false;
-  errorMessage = '';
-  successMessage = '';
+  isSubmitting = signal(false);
+  errorMessage = signal('');
+  successMessage = signal('');
 
   passwordStrength = 0;
   strengthLabel = '';
@@ -35,7 +35,7 @@ export class ResetPassword implements OnInit {
       const urlToken = params.get('token') || '';
       if (urlToken) {
         this.token = urlToken;
-        this.hasQueryToken = true;
+        this.hasQueryToken.set(true);
       }
     });
   }
@@ -71,38 +71,40 @@ export class ResetPassword implements OnInit {
   }
 
   submitReset() {
-    this.errorMessage = '';
-    this.successMessage = '';
+    this.errorMessage.set('');
+    this.successMessage.set('');
 
     if (!this.token.trim()) {
-      this.errorMessage = 'Reset token is missing or invalid.';
+      this.errorMessage.set('Reset token is missing or invalid.');
       return;
     }
 
     if (!this.password || this.password.length < 6) {
-      this.errorMessage = 'Password must be at least 6 characters long.';
+      this.errorMessage.set('Password must be at least 6 characters long.');
       return;
     }
 
     if (this.password !== this.confirmPassword) {
-      this.errorMessage = 'Passwords do not match.';
+      this.errorMessage.set('Passwords do not match.');
       return;
     }
 
-    this.isSubmitting = true;
+    this.isSubmitting.set(true);
     this.authService.resetPassword(this.token.trim(), this.password).subscribe({
       next: (res: any) => {
-        this.isSubmitting = false;
-        this.successMessage =
-          res?.message || 'Password reset successful! Redirecting to login...';
+        this.isSubmitting.set(false);
+        this.successMessage.set(
+          res?.message || 'Password reset successful! Redirecting to login...'
+        );
         setTimeout(() => {
           this.router.navigate(['/login']);
         }, 2000);
       },
       error: (err) => {
-        this.isSubmitting = false;
-        this.errorMessage =
-          err.error?.message || 'Failed to reset password. Please try again.';
+        this.isSubmitting.set(false);
+        this.errorMessage.set(
+          err.error?.message || 'Failed to reset password. Please try again.'
+        );
       },
     });
   }

@@ -41,14 +41,14 @@ describe('ResetPassword', () => {
   it('should create and read token from query params', () => {
     expect(component).toBeTruthy();
     expect(component.token).toBe('url-reset-token');
-    expect(component.hasQueryToken).toBe(true);
+    expect(component.hasQueryToken()).toBe(true);
   });
 
   it('should reject mismatched passwords', () => {
     component.password = 'secret123';
     component.confirmPassword = 'different';
     component.submitReset();
-    expect(component.errorMessage).toBe('Passwords do not match.');
+    expect(component.errorMessage()).toBe('Passwords do not match.');
   });
 
   it('should submit reset password request', () => {
@@ -64,7 +64,7 @@ describe('ResetPassword', () => {
     });
 
     req.flush({ message: 'Password reset successful.' });
-    expect(component.successMessage).toBe('Password reset successful.');
-    expect(component.isSubmitting).toBe(false);
+    expect(component.successMessage()).toBe('Password reset successful.');
+    expect(component.isSubmitting()).toBe(false);
   });
 });

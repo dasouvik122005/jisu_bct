@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectorRef } from '@angular/core';
 import { RouterLink, Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -30,7 +30,11 @@ export class Register {
   strengthLabel = '';
   strengthColor = '';
 
-  constructor(private http: HttpClient, private router: Router) {}
+  constructor(
+    private http: HttpClient,
+    private router: Router,
+    private cdr: ChangeDetectorRef
+  ) {}
 
   checkPasswordStrength() {
     const p = this.user.password;
@@ -80,12 +84,14 @@ export class Register {
       .subscribe({
         next: (res: any) => {
           this.successMessage = 'Registration successful! Redirecting to login...';
+          this.cdr.markForCheck();
           setTimeout(() => {
             this.router.navigate(['/login']);
           }, 2000);
         },
         error: (err) => {
           this.errorMessage = err.error?.message || 'Registration failed';
+          this.cdr.markForCheck();
         }
       });
   }

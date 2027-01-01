@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
@@ -11,39 +11,40 @@ import { Auth } from '../services/auth';
   styleUrl: './forgot-password.css',
 })
 export class ForgotPassword {
-  step: 1 | 2 = 1;
+  step = signal<1 | 2>(1);
   email = '';
-  securityQuestion = '';
+  securityQuestion = signal('');
   securityAnswer = '';
 
-  isSubmitting = false;
-  errorMessage = '';
-  successMessage = '';
+  isSubmitting = signal(false);
+  errorMessage = signal('');
+  successMessage = signal('');
 
   constructor(private authService: Auth, private router: Router) {}
 
   fetchSecurityQuestion() {
     const trimmedEmail = this.email.trim();
     if (!trimmedEmail) {
-      this.errorMessage = 'Please enter your email address.';
+      this.errorMessage.set('Please enter your email address.');
       return;
     }
 
-    this.isSubmitting = true;
-    this.errorMessage = '';
-    this.successMessage = '';
+    this.isSubmitting.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
 
     this.authService.getSecurityQuestion(trimmedEmail).subscribe({
       next: (res: any) => {
-        this.isSubmitting = false;
-        this.securityQuestion = res?.securityQuestion || '';
+        this.isSubmitting.set(false);
+        this.securityQuestion.set(res?.securityQuestion || '');
         this.securityAnswer = '';
-        this.step = 2;
+        this.step.set(2);
       },
       error: (err) => {
-        this.isSubmitting = false;
-        this.errorMessage =
-          err.error?.message || 'Unable to find security question for this account.';
+        this.isSubmitting.set(false);
+        this.errorMessage.set(
+          err.error?.message || 'Unable to find security question for this account.'
+        );
       },
     });
   }
@@ -51,40 +52,41 @@ export class ForgotPassword {
   verifyAnswer() {
     const trimmedAnswer = this.securityAnswer.trim();
     if (!trimmedAnswer) {
-      this.errorMessage = 'Please enter your security answer.';
+      this.errorMessage.set('Please enter your security answer.');
       return;
     }
 
-    this.isSubmitting = true;
-    this.errorMessage = '';
-    this.successMessage = '';
+    this.isSubmitting.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
 
     this.authService
       .verifySecurityAnswer(this.email.trim(), trimmedAnswer)
       .subscribe({
         next: (res: any) => {
-          this.isSubmitting = false;
+          this.isSubmitting.set(false);
           if (res?.resetToken) {
             this.router.navigate(['/reset-password'], {
               queryParams: { token: res.resetToken },
             });
           } else {
-            this.errorMessage = 'Could not generate a password reset token.';
+            this.errorMessage.set('Could not generate a password reset token.');
           }
         },
         error: (err) => {
-          this.isSubmitting = false;
-          this.errorMessage =
-            err.error?.message || 'Incorrect security answer. Please try again.';
+          this.isSubmitting.set(false);
+          this.errorMessage.set(
+            err.error?.message || 'Incorrect security answer. Please try again.'
+          );
         },
       });
   }
 
   changeEmail() {
-    this.step = 1;
-    this.securityQuestion = '';
+    this.step.set(1);
+    this.securityQuestion.set('');
     this.securityAnswer = '';
-    this.errorMessage = '';
-    this.successMessage = '';
+    this.errorMessage.set('');
+    this.successMessage.set('');
   }
 }
