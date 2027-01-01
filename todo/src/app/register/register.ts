@@ -4,6 +4,7 @@ import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { environment } from '../../environments/environment';
+import { SECURITY_QUESTIONS } from '../services/auth';
 
 @Component({
   selector: 'app-register',
@@ -12,10 +13,14 @@ import { environment } from '../../environments/environment';
   styleUrl: './register.css',
 })
 export class Register {
+  securityQuestions = SECURITY_QUESTIONS;
+
   user = {
     name: '',
     email: '',
     password: '',
+    securityQuestion: SECURITY_QUESTIONS[0],
+    securityAnswer: '',
     terms: false
   };
 
@@ -58,6 +63,11 @@ export class Register {
   }
 
   register() {
+    if (!this.user.securityQuestion || !this.user.securityAnswer.trim()) {
+      this.errorMessage = 'Please select a security question and provide an answer';
+      return;
+    }
+
     if (!this.user.terms) {
       this.errorMessage = 'You must agree to the terms';
       return;

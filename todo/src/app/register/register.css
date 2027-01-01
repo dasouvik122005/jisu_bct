@@ -87,7 +87,8 @@
     z-index: 10;
 }
 
-.input-wrapper input {
+.input-wrapper input,
+.input-wrapper select {
     width: 100%;
     padding: 16px 16px 16px 48px;
     border: var(--border-width) solid var(--border-color);
@@ -100,7 +101,8 @@
     box-sizing: border-box;
 }
 
-.input-wrapper input:focus {
+.input-wrapper input:focus,
+.input-wrapper select:focus {
     outline: none;
     box-shadow: 4px 4px 0px var(--primary-color);
     background: var(--card-bg);

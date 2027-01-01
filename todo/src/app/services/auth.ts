@@ -3,6 +3,14 @@ import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
 
+export const SECURITY_QUESTIONS: string[] = [
+  'What was the name of your first pet?',
+  'What city were you born in?',
+  "What is your mother's maiden name?",
+  'What was the name of your elementary school?',
+  'What is your favorite book or movie?',
+];
+
 @Injectable({
   providedIn: 'root',
 })
@@ -56,5 +64,21 @@ export class Auth {
 
   deleteAccount(): Observable<any> {
     return this.http.delete(`${this.apiUrl}/profile`, { headers: this.getHeaders() });
+  }
+
+  forgotPassword(email: string): Observable<any> {
+    return this.http.post(`${this.apiUrl}/forgot-password`, { email });
+  }
+
+  getSecurityQuestion(email: string): Observable<any> {
+    return this.http.post(`${this.apiUrl}/forgot-password/question`, { email });
+  }
+
+  verifySecurityAnswer(email: string, securityAnswer: string): Observable<any> {
+    return this.http.post(`${this.apiUrl}/forgot-password/verify`, { email, securityAnswer });
+  }
+
+  resetPassword(token: string, password: string): Observable<any> {
+    return this.http.post(`${this.apiUrl}/reset-password`, { token, password });
   }
 }

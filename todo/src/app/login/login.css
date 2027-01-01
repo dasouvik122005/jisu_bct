@@ -72,6 +72,26 @@
     text-transform: uppercase;
 }
 
+.label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.forgot-link {
+    color: var(--text-primary);
+    font-size: 0.85rem;
+    font-weight: 800;
+    text-decoration: none;
+    border-bottom: 2px solid var(--primary-color);
+    transition: background 0.1s ease;
+}
+
+.forgot-link:hover {
+    background: var(--primary-color);
+}
+
 .input-wrapper {
     position: relative;
     display: flex;

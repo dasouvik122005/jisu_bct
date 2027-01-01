@@ -181,6 +181,15 @@ Or create `backend/.env` manually with the following variables:
 MONGO_URI=your_mongodb_connection_string
 PORT=5000
 JWT_SECRET=your_jwt_secret_key
+
+# Optional: SMTP settings for sending password reset emails
+# FRONTEND_URL=http://localhost:4200
+# SMTP_HOST=smtp.example.com
+# SMTP_PORT=587
+# SMTP_SECURE=false
+# SMTP_USER=your_smtp_username
+# SMTP_PASS=your_smtp_password
+# SMTP_FROM=noreply@example.com
 ```
 
 > **Tip:** Generate a secure JWT secret using:
@@ -222,8 +231,12 @@ All API routes are prefixed with `/api`. Protected routes require a `Bearer` tok
 
 | Method | Endpoint | Access | Description |
 |---|---|---|---|
-| `POST` | `/api/auth/register` | Public | Register a new user |
+| `POST` | `/api/auth/register` | Public | Register a new user (with optional security question/answer) |
 | `POST` | `/api/auth/login` | Public | Log in and receive a JWT |
+| `POST` | `/api/auth/forgot-password/question` | Public | Look up an account's security question by email |
+| `POST` | `/api/auth/forgot-password/verify` | Public | Verify security answer and issue a reset token |
+| `POST` | `/api/auth/forgot-password` | Public | Request a password reset token/link (email/dev mode) |
+| `POST` | `/api/auth/reset-password` | Public | Reset password using a valid reset token |
 | `GET` | `/api/auth/profile` | Protected | Get the authenticated user's profile |
 | `PUT` | `/api/auth/profile` | Protected | Update the authenticated user's profile |
 

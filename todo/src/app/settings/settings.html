@@ -30,6 +30,24 @@
           <input type="email" class="brutalist-input" [(ngModel)]="user.email" name="email" required>
         </div>
 
+        <div class="form-group">
+          <label>Security Question (Password Recovery)</label>
+          <select class="brutalist-input" [(ngModel)]="user.securityQuestion" name="securityQuestion">
+            <option *ngFor="let q of securityQuestions" [value]="q">{{ q }}</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Security Answer</label>
+          <input
+            type="text"
+            class="brutalist-input"
+            [(ngModel)]="user.securityAnswer"
+            name="securityAnswer"
+            [placeholder]="hasSecurityQuestion ? 'Leave blank to keep existing answer' : 'Set a secret answer for password recovery'"
+          >
+        </div>
+
         <div class="form-actions">
           <button type="submit" class="brutalist-btn brutalist-btn-primary" [disabled]="isSaving">
             {{ isSaving ? 'Saving...' : 'Save Changes' }}

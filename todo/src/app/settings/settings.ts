@@ -2,7 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Auth } from '../services/auth';
+import { Auth, SECURITY_QUESTIONS } from '../services/auth';
 
 @Component({
   selector: 'app-settings',
@@ -12,7 +12,9 @@ import { Auth } from '../services/auth';
   styleUrl: './settings.css'
 })
 export class Settings implements OnInit {
-  user: any = { name: '', email: '' };
+  securityQuestions = SECURITY_QUESTIONS;
+  user: any = { name: '', email: '', securityQuestion: '', securityAnswer: '' };
+  hasSecurityQuestion = false;
   isLoading = true;
   isSaving = false;
   isDeleting = false;
@@ -30,7 +32,13 @@ export class Settings implements OnInit {
     this.isLoading = true;
     this.authService.getProfile().subscribe({
       next: (data) => {
-        this.user = { name: data.name, email: data.email };
+        this.hasSecurityQuestion = Boolean(data.securityQuestion);
+        this.user = {
+          name: data.name,
+          email: data.email,
+          securityQuestion: data.securityQuestion || SECURITY_QUESTIONS[0],
+          securityAnswer: '',
+        };
         this.isLoading = false;
       },
       error: (err) => {
@@ -51,7 +59,13 @@ export class Settings implements OnInit {
 
     this.authService.updateProfile(this.user).subscribe({
       next: (data) => {
-        this.user = { name: data.name, email: data.email };
+        this.hasSecurityQuestion = Boolean(data.securityQuestion);
+        this.user = {
+          name: data.name,
+          email: data.email,
+          securityQuestion: data.securityQuestion || this.user.securityQuestion,
+          securityAnswer: '',
+        };
         this.isSaving = false;
         this.successMessage = 'Profile updated successfully!';
         
