@@ -4,9 +4,9 @@
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
-    "build": "ng build && cp -r dist/todo/browser/* dist/todo/",
+    "build": "ng build && node -e \"require('fs').cpSync('dist/todo/browser','dist/todo',{recursive:true,force:true})\"",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test",
+    "test": "ng test --watch=false",
     "serve:ssr:todo": "node dist/todo/server/server.mjs"
   },
   "private": true,

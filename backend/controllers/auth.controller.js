@@ -11,7 +11,10 @@ const nodemailer = require("nodemailer");
 const hashResetToken = (token) =>
     crypto.createHash("sha256").update(token).digest("hex");
 
-const normalizeSecurityAnswer = (answer) => answer.trim().toLowerCase();
+const isValidEmail = (email) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const isValidPassword = (password) =>
+    typeof password === "string" && password.length >= 8 && password.length <= 128;
 
 /**
  * Send a password reset email when SMTP environment variables are configured.
@@ -43,7 +46,25 @@ const sendResetEmail = async (toEmail, resetUrl) => {
 
 const register = async (req, res) => {
     try {
-        let { name, email, password, securityQuestion, securityAnswer } = req.body;
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            return res.status(400).json({ message: "Invalid registration payload" });
+        }
+        let { name, email, password } = req.body;
+        if (
+            typeof name !== "string" ||
+            !name.trim() ||
+            name.trim().length > 100
+        ) {
+            return res.status(400).json({ message: "Please provide a valid name" });
+        }
+        if (typeof email !== "string" || !isValidEmail(email.trim())) {
+            return res.status(400).json({ message: "Please provide a valid email address" });
+        }
+        if (!isValidPassword(password)) {
+            return res.status(400).json({
+                message: "Password must be between 8 and 128 characters",
+            });
+        }
         email = email.toLowerCase().trim();
 
         const existingUser = await User.findOne({ email });
@@ -57,23 +78,10 @@ const register = async (req, res) => {
         const hashedPassword = await bcrypt.hash(password, 10);
 
         const userData = {
-            name,
+            name: name.trim(),
             email,
             password: hashedPassword,
         };
-
-        if (
-            typeof securityQuestion === "string" &&
-            securityQuestion.trim() &&
-            typeof securityAnswer === "string" &&
-            securityAnswer.trim()
-        ) {
-            userData.securityQuestion = securityQuestion.trim();
-            userData.securityAnswerHash = await bcrypt.hash(
-                normalizeSecurityAnswer(securityAnswer),
-                10
-            );
-        }
 
         const user = new User(userData);
 
@@ -85,23 +93,29 @@ const register = async (req, res) => {
                 _id: user._id,
                 name: user.name,
                 email: user.email,
-                securityQuestion: user.securityQuestion,
             },
         });
     } catch (error) {
-        res.status(500).json({
-            message: "Server error",
-            error: error.message,
-        });
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: "User already exists" });
+        }
+        console.error("Registration failed", { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: "Server error" });
     }
 };
 
 const login = async (req, res) => {
     try {
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            return res.status(400).json({ message: "Email and password are required" });
+        }
         let { email, password } = req.body;
+        if (typeof email !== "string" || typeof password !== "string") {
+            return res.status(400).json({ message: "Email and password are required" });
+        }
         email = email.toLowerCase().trim();
 
-        const user = await User.findOne({ email });
+        const user = await User.findOne({ email }).select("+password +passwordChangedAt");
 
         if (!user) {
             return res.status(400).json({
@@ -117,64 +131,80 @@ const login = async (req, res) => {
             });
         }
 
-        const token = jwt.sign(
-            { userId: user._id },
-            process.env.JWT_SECRET || 'fallback_secret_key_12345',
-            { expiresIn: "1h" }
-        );
+        if (!process.env.JWT_SECRET) {
+            return res.status(500).json({ message: "Server authentication is not configured" });
+        }
+
+        const token = jwt.sign({
+            userId: user._id,
+            passwordVersion: user.passwordChangedAt?.getTime() || 0,
+        }, process.env.JWT_SECRET, { expiresIn: "1h" });
 
         res.status(200).json({
             message: "User logged in successfully",
             token,
-            user,
+            user: {
+                _id: user._id,
+                name: user.name,
+                email: user.email,
+            },
         });
     } catch (error) {
-        res.status(500).json({
-            message: "Server error",
-            error: error.message,
-        });
+        console.error("Login failed", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
 const getProfile = async (req, res) => {
     try {
         const user = await User.findById(req.userId).select(
-            "-password -securityAnswerHash -resetPasswordToken -resetPasswordExpires"
+            "-password -securityQuestion -securityAnswerHash -resetPasswordToken -resetPasswordExpires"
         );
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
         res.status(200).json(user);
     } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
+        console.error("Failed to retrieve profile", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
 const updateProfile = async (req, res) => {
     try {
+        if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) {
+            return res.status(400).json({ message: "Invalid profile payload" });
+        }
         const user = await User.findById(req.userId);
         if (!user) {
             return res.status(404).json({ message: "User not found" });
         }
 
-        user.name = req.body.name || user.name;
-        user.email = req.body.email ? req.body.email.toLowerCase().trim() : user.email;
-
         if (
-            typeof req.body.securityQuestion === "string" &&
-            req.body.securityQuestion.trim()
+            typeof req.body.name === "string" &&
+            (!req.body.name.trim() || req.body.name.trim().length > 100)
         ) {
-            user.securityQuestion = req.body.securityQuestion.trim();
+            return res.status(400).json({ message: "Please provide a valid name" });
+        }
+        if (
+            typeof req.body.email === "string" &&
+            !isValidEmail(req.body.email.trim())
+        ) {
+            return res.status(400).json({ message: "Please provide a valid email address" });
         }
 
-        if (
-            typeof req.body.securityAnswer === "string" &&
-            req.body.securityAnswer.trim()
-        ) {
-            user.securityAnswerHash = await bcrypt.hash(
-                normalizeSecurityAnswer(req.body.securityAnswer),
-                10
-            );
+        if (typeof req.body.name === "string") {
+            user.name = req.body.name.trim();
+        }
+        if (typeof req.body.email === "string") {
+            const nextEmail = req.body.email.toLowerCase().trim();
+            if (nextEmail !== user.email) {
+                const existingUser = await User.findOne({ email: nextEmail });
+                if (existingUser && existingUser._id.toString() !== user._id.toString()) {
+                    return res.status(409).json({ message: "Email address is already in use" });
+                }
+            }
+            user.email = nextEmail;
         }
 
         const updatedUser = await user.save();
@@ -183,10 +213,13 @@ const updateProfile = async (req, res) => {
             _id: updatedUser._id,
             name: updatedUser.name,
             email: updatedUser.email,
-            securityQuestion: updatedUser.securityQuestion,
         });
     } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
+        if (error?.code === 11000) {
+            return res.status(409).json({ message: "Email address is already in use" });
+        }
+        console.error("Profile update failed", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
@@ -205,7 +238,8 @@ const deleteAccount = async (req, res) => {
 
         res.status(200).json({ message: "Account deleted successfully" });
     } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
+        console.error("Account deletion failed", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
@@ -217,11 +251,22 @@ const forgotPassword = async (req, res) => {
         }
 
         const email = rawEmail.toLowerCase().trim();
-        const user = await User.findOne({ email });
-
         const genericMessage =
             "If an account with that email exists, a password reset link has been sent.";
 
+        const smtpConfigured = Boolean(
+            process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
+        );
+        const configuredFrontendUrl =
+            process.env.FRONTEND_URL ||
+            (process.env.NODE_ENV !== "production" ? "http://localhost:4200" : "");
+        if (process.env.NODE_ENV === "production" && (!smtpConfigured || !configuredFrontendUrl)) {
+            return res.status(503).json({
+                message: "Password reset is temporarily unavailable",
+            });
+        }
+
+        const user = await User.findOne({ email });
         if (!user) {
             return res.status(200).json({ message: genericMessage });
         }
@@ -231,16 +276,8 @@ const forgotPassword = async (req, res) => {
         user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
         await user.save();
 
-        const baseOrigin = (
-            process.env.FRONTEND_URL ||
-            req.headers.origin ||
-            "http://localhost:4200"
-        ).replace(/\/$/, "");
-        const resetUrl = `${baseOrigin}/reset-password?token=${resetToken}`;
-
-        const smtpConfigured = Boolean(
-            process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
-        );
+        const baseOrigin = configuredFrontendUrl.split(",")[0].trim().replace(/\/$/, "");
+        const resetUrl = `${baseOrigin}/reset-password#token=${resetToken}`;
 
         if (smtpConfigured) {
             try {
@@ -250,23 +287,14 @@ const forgotPassword = async (req, res) => {
                 user.resetPasswordToken = null;
                 user.resetPasswordExpires = null;
                 await user.save();
-                return res.status(500).json({
-                    message: "Failed to send password reset email",
-                    error: mailError.message,
+                console.error("Failed to send password reset email", {
+                    name: mailError?.name,
+                    code: mailError?.code,
                 });
+                return res.status(200).json({ message: genericMessage });
             }
         }
 
-        if (process.env.NODE_ENV === "production") {
-            user.resetPasswordToken = null;
-            user.resetPasswordExpires = null;
-            await user.save();
-            return res.status(503).json({
-                message: "Password reset email service is not configured on the server",
-            });
-        }
-
-        console.log(`[DEV] Password reset URL for ${user.email}: ${resetUrl}`);
         return res.status(200).json({
             message: genericMessage,
             devMode: true,
@@ -274,30 +302,43 @@ const forgotPassword = async (req, res) => {
             resetUrl,
         });
     } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
+        console.error("Password reset request failed", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
 const resetPassword = async (req, res) => {
     try {
-        const token = req.body?.token || req.params?.token;
+        const token = req.body?.token;
         const password = req.body?.password;
 
         if (!token || typeof token !== "string" || !token.trim()) {
             return res.status(400).json({ message: "Reset token is required" });
         }
 
-        if (!password || typeof password !== "string" || password.length < 6) {
+        if (!isValidPassword(password)) {
             return res.status(400).json({
-                message: "Password must be at least 6 characters long",
+                message: "Password must be between 8 and 128 characters",
             });
         }
 
         const hashedToken = hashResetToken(token.trim());
-        const user = await User.findOne({
-            resetPasswordToken: hashedToken,
-            resetPasswordExpires: { $gt: new Date() },
-        });
+        const passwordHash = await bcrypt.hash(password, 10);
+        const user = await User.findOneAndUpdate(
+            {
+                resetPasswordToken: hashedToken,
+                resetPasswordExpires: { $gt: new Date() },
+            },
+            {
+                $set: {
+                    password: passwordHash,
+                    passwordChangedAt: new Date(),
+                    resetPasswordToken: null,
+                    resetPasswordExpires: null,
+                },
+            },
+            { new: true, runValidators: true }
+        );
 
         if (!user) {
             return res.status(400).json({
@@ -305,98 +346,12 @@ const resetPassword = async (req, res) => {
             });
         }
 
-        user.password = await bcrypt.hash(password, 10);
-        user.resetPasswordToken = null;
-        user.resetPasswordExpires = null;
-        await user.save();
-
         res.status(200).json({
             message: "Password reset successful. You can now log in.",
         });
     } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
-    }
-};
-
-const getSecurityQuestion = async (req, res) => {
-    try {
-        const rawEmail = req.body?.email;
-        if (!rawEmail || typeof rawEmail !== "string" || !rawEmail.trim()) {
-            return res.status(400).json({ message: "Email address is required" });
-        }
-
-        const email = rawEmail.toLowerCase().trim();
-        const user = await User.findOne({ email });
-
-        if (!user) {
-            return res.status(404).json({
-                message: "No account found with that email address.",
-            });
-        }
-
-        if (!user.securityQuestion || !user.securityAnswerHash) {
-            return res.status(400).json({
-                message:
-                    "No security question is set for this account. Please sign in and configure one in Account Settings.",
-            });
-        }
-
-        return res.status(200).json({
-            securityQuestion: user.securityQuestion,
-        });
-    } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
-    }
-};
-
-const verifySecurityAnswer = async (req, res) => {
-    try {
-        const rawEmail = req.body?.email;
-        const securityAnswer = req.body?.securityAnswer;
-
-        if (!rawEmail || typeof rawEmail !== "string" || !rawEmail.trim()) {
-            return res.status(400).json({ message: "Email address is required" });
-        }
-
-        if (
-            !securityAnswer ||
-            typeof securityAnswer !== "string" ||
-            !securityAnswer.trim()
-        ) {
-            return res.status(400).json({ message: "Security answer is required" });
-        }
-
-        const email = rawEmail.toLowerCase().trim();
-        const user = await User.findOne({ email });
-
-        if (!user || !user.securityAnswerHash) {
-            return res.status(400).json({
-                message: "Unable to verify security answer for this account.",
-            });
-        }
-
-        const isMatch = await bcrypt.compare(
-            normalizeSecurityAnswer(securityAnswer),
-            user.securityAnswerHash
-        );
-
-        if (!isMatch) {
-            return res.status(400).json({
-                message: "Incorrect security answer. Please try again.",
-            });
-        }
-
-        const resetToken = crypto.randomBytes(32).toString("hex");
-        user.resetPasswordToken = hashResetToken(resetToken);
-        user.resetPasswordExpires = new Date(Date.now() + 15 * 60 * 1000);
-        await user.save();
-
-        return res.status(200).json({
-            message: "Identity verified! Redirecting to reset your password.",
-            resetToken,
-        });
-    } catch (error) {
-        res.status(500).json({ message: "Server error", error: error.message });
+        console.error("Password reset failed", { name: error?.name, code: error?.code });
+        res.status(500).json({ message: "Server error" });
     }
 };
 
@@ -406,8 +361,6 @@ module.exports = {
     getProfile,
     updateProfile,
     deleteAccount,
-    getSecurityQuestion,
-    verifySecurityAnswer,
     forgotPassword,
     resetPassword
 };

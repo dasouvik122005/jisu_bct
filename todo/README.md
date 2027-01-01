@@ -18,7 +18,7 @@ A simple, responsive Todo application frontend built with [Angular](https://angu
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (v18 or higher recommended)
+- [Node.js](https://nodejs.org/) (v20.19+, v22.12+, or v24+)
 - [Angular CLI](https://github.com/angular/angular-cli) installed globally (`npm install -g @angular/cli`)
 
 ### Installation

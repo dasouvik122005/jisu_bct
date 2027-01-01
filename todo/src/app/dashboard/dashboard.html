@@ -20,11 +20,15 @@
 
     <div class="sidebar-sort">
       <label>Sort By:</label>
-      <select class="brutalist-select" [(ngModel)]="sortBy">
+      <select class="brutalist-select" [(ngModel)]="sortBy" (ngModelChange)="setSort($event)">
+        <option value="manual">Custom Order</option>
         <option value="createdAt">Date Created (Newest)</option>
         <option value="dueDate">Due Date (Soonest)</option>
         <option value="priority">Priority (High to Low)</option>
       </select>
+      <small *ngIf="sortBy === 'manual' && !canReorder && filteredTotal > 0">
+        Load all matching tasks to reorder them.
+      </small>
     </div>
   </aside>
 
@@ -37,7 +41,7 @@
       
       <div class="search-bar">
         <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-        <input type="text" [(ngModel)]="searchQuery" placeholder="Search tasks..." class="brutalist-input search-input">
+        <input type="text" [(ngModel)]="searchQuery" (ngModelChange)="onSearchChange()" placeholder="Search tasks..." class="brutalist-input search-input">
       </div>
     </header>
 
@@ -104,8 +108,8 @@
       <div class="task-list" *ngIf="(currentFilter === 'all' || currentFilter === 'pending') && pendingTasks.length > 0">
         <h3 class="section-title">In Progress</h3>
         
-        <div cdkDropList (cdkDropListDropped)="drop($event)" class="drag-drop-list">
-          <div class="card task-card drag-box" *ngFor="let task of pendingTasks" [ngClass]="'priority-' + task.priority" cdkDrag>
+        <div cdkDropList [cdkDropListDisabled]="!canReorder" (cdkDropListDropped)="drop($event, 'pending')" class="drag-drop-list">
+          <div class="card task-card drag-box" *ngFor="let task of pendingTasks" [ngClass]="'priority-' + task.priority" cdkDrag [cdkDragDisabled]="!canReorder">
             <!-- Drag Handle -->
             <div class="drag-handle" cdkDragHandle *ngIf="editingTaskId !== task._id">
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
@@ -207,8 +211,8 @@
       <!-- COMPLETED TASKS -->
       <div class="task-list completed-list" *ngIf="(currentFilter === 'all' || currentFilter === 'completed') && completedTasks.length > 0">
         <h3 class="section-title">Completed</h3>
-        <div cdkDropList (cdkDropListDropped)="drop($event)" class="drag-drop-list">
-          <div class="card task-card completed drag-box" *ngFor="let task of completedTasks" cdkDrag>
+        <div cdkDropList [cdkDropListDisabled]="!canReorder" (cdkDropListDropped)="drop($event, 'completed')" class="drag-drop-list">
+          <div class="card task-card completed drag-box" *ngFor="let task of completedTasks" cdkDrag [cdkDragDisabled]="!canReorder">
             <div class="drag-handle" cdkDragHandle>
               <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="19" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="19" r="1"></circle></svg>
             </div>
@@ -231,7 +235,7 @@
         </div>
       </div>
 
-      <div class="empty-state" *ngIf="tasks.length === 0">
+      <div class="empty-state" *ngIf="filteredTotal === 0">
         <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="var(--text-secondary)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
         <h3>All caught up!</h3>
         <p>You have no tasks right now. Try adding a priority task above.</p>

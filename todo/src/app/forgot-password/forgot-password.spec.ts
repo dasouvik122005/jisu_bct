@@ -1,8 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { vi } from 'vitest';
 
 import { ForgotPassword } from './forgot-password';
 import { environment } from '../../environments/environment';
@@ -11,7 +10,6 @@ describe('ForgotPassword', () => {
   let component: ForgotPassword;
   let fixture: ComponentFixture<ForgotPassword>;
   let httpMock: HttpTestingController;
-  let router: Router;
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
@@ -22,7 +20,6 @@ describe('ForgotPassword', () => {
     fixture = TestBed.createComponent(ForgotPassword);
     component = fixture.componentInstance;
     httpMock = TestBed.inject(HttpTestingController);
-    router = TestBed.inject(Router);
     await fixture.whenStable();
   });
 
@@ -34,60 +31,28 @@ describe('ForgotPassword', () => {
     expect(component).toBeTruthy();
   });
 
-  it('should show error when submitting empty email', () => {
+  it('should reject an empty email without making a request', () => {
     component.email = '   ';
-    component.fetchSecurityQuestion();
+    component.requestReset();
     expect(component.errorMessage()).toBe('Please enter your email address.');
+    httpMock.expectNone(`${environment.apiUrl}/auth/forgot-password`);
   });
 
-  it('should advance to step 2 after fetching security question', () => {
-    component.email = 'test@example.com';
-    component.fetchSecurityQuestion();
+  it('should request an email reset link and display only the generic response', () => {
+    component.email = ' person@example.com ';
+    component.requestReset();
 
-    const req = httpMock.expectOne(`${environment.apiUrl}/auth/forgot-password/question`);
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({ email: 'test@example.com' });
-
-    req.flush({ securityQuestion: 'What was the name of your first pet?' });
-
-    expect(component.step()).toBe(2);
-    expect(component.securityQuestion()).toBe('What was the name of your first pet?');
-    expect(component.isSubmitting()).toBe(false);
-  });
-
-  it('should reset submitting state and show error on 400 response', () => {
-    component.email = 'old@example.com';
-    component.fetchSecurityQuestion();
-    expect(component.isSubmitting()).toBe(true);
-
-    const req = httpMock.expectOne(`${environment.apiUrl}/auth/forgot-password/question`);
-    req.flush(
-      { message: 'No security question is set for this account.' },
-      { status: 400, statusText: 'Bad Request' }
-    );
-
-    expect(component.isSubmitting()).toBe(false);
-    expect(component.errorMessage()).toBe('No security question is set for this account.');
-  });
-
-  it('should verify security answer and navigate to reset-password with token', () => {
-    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    component.step.set(2);
-    component.email = 'test@example.com';
-    component.securityAnswer = 'Buddy';
-    component.verifyAnswer();
-
-    const req = httpMock.expectOne(`${environment.apiUrl}/auth/forgot-password/verify`);
-    expect(req.request.method).toBe('POST');
-    expect(req.request.body).toEqual({
-      email: 'test@example.com',
-      securityAnswer: 'Buddy',
+    const request = httpMock.expectOne(`${environment.apiUrl}/auth/forgot-password`);
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual({ email: 'person@example.com' });
+    request.flush({
+      message: 'If an account with that email exists, a password reset link has been sent.',
+      devMode: true,
+      resetUrl: 'http://localhost:4200/reset-password#token=dev-token',
     });
 
-    req.flush({ message: 'Identity verified!', resetToken: 'abc123token' });
-
-    expect(navSpy).toHaveBeenCalledWith(['/reset-password'], {
-      queryParams: { token: 'abc123token' },
-    });
+    expect(component.successMessage()).toContain('If an account');
+    expect(component.devResetUrl()).toContain('#token=dev-token');
+    expect(component.isSubmitting()).toBe(false);
   });
 });

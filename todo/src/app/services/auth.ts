@@ -1,81 +1,71 @@
-import { Injectable, signal } from '@angular/core';
-import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Injectable, Signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { AuthTokenStore } from './auth-token.store';
 
-export const SECURITY_QUESTIONS: string[] = [
-  'What was the name of your first pet?',
-  'What city were you born in?',
-  "What is your mother's maiden name?",
-  'What was the name of your elementary school?',
-  'What is your favorite book or movie?',
-];
+export interface AuthUser {
+  _id: string;
+  name: string;
+  email: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+  message: string;
+}
+
+export interface ProfileUpdate {
+  name: string;
+  email: string;
+}
 
 @Injectable({
   providedIn: 'root',
 })
 export class Auth {
-  isLoggedIn = signal(false);
+  readonly isLoggedIn: Signal<boolean>;
   private apiUrl = `${environment.apiUrl}/auth`;
 
-  constructor(private http: HttpClient) {
-    this.checkToken();
+  constructor(private http: HttpClient, private tokenStore: AuthTokenStore) {
+    this.isLoggedIn = tokenStore.isLoggedIn;
   }
 
   checkToken() {
-    if (typeof localStorage !== 'undefined') {
-      const token = localStorage.getItem('token');
-      this.isLoggedIn.set(!!token);
-    }
+    this.tokenStore.getToken();
   }
 
   login(token: string) {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('token', token);
-    }
-    this.isLoggedIn.set(true);
+    this.tokenStore.set(token);
   }
 
   logout() {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem('token');
-    }
-    this.isLoggedIn.set(false);
+    this.tokenStore.clear();
   }
 
-  private getHeaders(): HttpHeaders {
-    let headers = new HttpHeaders();
-    if (typeof localStorage !== 'undefined') {
-      const token = localStorage.getItem('token');
-      if (token) {
-        headers = headers.set('Authorization', `Bearer ${token}`);
-      }
-    }
-    return headers;
+  register(data: Pick<AuthUser, 'name' | 'email'> & { password: string }): Observable<{ message: string; user: AuthUser }> {
+    return this.http.post<{ message: string; user: AuthUser }>(`${this.apiUrl}/register`, data);
+  }
+
+  authenticate(credentials: Pick<AuthUser, 'email'> & { password: string }): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>(`${this.apiUrl}/login`, credentials);
   }
 
   getProfile(): Observable<any> {
-    return this.http.get(`${this.apiUrl}/profile`, { headers: this.getHeaders() });
+    return this.http.get(`${this.apiUrl}/profile`);
   }
 
-  updateProfile(data: any): Observable<any> {
-    return this.http.put(`${this.apiUrl}/profile`, data, { headers: this.getHeaders() });
+  updateProfile(data: ProfileUpdate): Observable<any> {
+    return this.http.put(`${this.apiUrl}/profile`, data);
   }
 
   deleteAccount(): Observable<any> {
-    return this.http.delete(`${this.apiUrl}/profile`, { headers: this.getHeaders() });
+    return this.http.delete(`${this.apiUrl}/profile`);
   }
 
   forgotPassword(email: string): Observable<any> {
     return this.http.post(`${this.apiUrl}/forgot-password`, { email });
-  }
-
-  getSecurityQuestion(email: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/forgot-password/question`, { email });
-  }
-
-  verifySecurityAnswer(email: string, securityAnswer: string): Observable<any> {
-    return this.http.post(`${this.apiUrl}/forgot-password/verify`, { email, securityAnswer });
   }
 
   resetPassword(token: string, password: string): Observable<any> {

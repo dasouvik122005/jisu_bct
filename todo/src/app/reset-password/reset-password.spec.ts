@@ -2,7 +2,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { of } from 'rxjs';
 
 import { ResetPassword } from './reset-password';
 import { environment } from '../../environments/environment';
@@ -22,7 +21,10 @@ describe('ResetPassword', () => {
         {
           provide: ActivatedRoute,
           useValue: {
-            queryParamMap: of(convertToParamMap({ token: 'url-reset-token' })),
+            snapshot: {
+              queryParamMap: convertToParamMap({}),
+              fragment: 'token=url-reset-token',
+            },
           },
         },
       ],
@@ -38,10 +40,10 @@ describe('ResetPassword', () => {
     httpMock.verify();
   });
 
-  it('should create and read token from query params', () => {
+  it('should create and read token from URL fragment', () => {
     expect(component).toBeTruthy();
     expect(component.token).toBe('url-reset-token');
-    expect(component.hasQueryToken()).toBe(true);
+    expect(component.hasResetToken()).toBe(true);
   });
 
   it('should reject mismatched passwords', () => {

@@ -1,149 +1,323 @@
 const Task = require('../models/task.model');
+const mongoose = require('mongoose');
 
-// @desc    Get all tasks for a user
-// @route   GET /api/tasks
-// @access  Private
+const DEFAULT_PAGE_SIZE = 10;
+const MAX_PAGE_SIZE = 100;
+const MAX_PAGE = 10000;
+const MAX_REORDER_ITEMS = 1000;
+const TASK_STATUSES = ['pending', 'in-progress', 'completed'];
+const TASK_PRIORITIES = ['low', 'medium', 'high'];
+
+const parsePositiveInteger = (value) =>
+    typeof value === 'string' && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
+        ? Number(value)
+        : null;
+
+const getTaskFilter = (userId, status, search) => {
+    const filter = { user: userId };
+    if (status === 'completed') {
+        filter.status = 'completed';
+    } else if (status === 'pending') {
+        filter.status = { $ne: 'completed' };
+    }
+
+    if (search) {
+        const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const match = new RegExp(escapedSearch, 'i');
+        filter.$or = [
+            { title: match },
+            { description: match },
+            { category: match },
+        ];
+    }
+    return filter;
+};
+
 const getTasks = async (req, res) => {
     try {
-        const page = parseInt(req.query.page, 10) || 1;
-        const limit = parseInt(req.query.limit, 10) || 0; // 0 means no limit (all tasks)
-        const skip = (page - 1) * limit;
+        const page = req.query.page === undefined ? 1 : parsePositiveInteger(req.query.page);
+        const limit = req.query.limit === undefined
+            ? DEFAULT_PAGE_SIZE
+            : parsePositiveInteger(req.query.limit);
+        const status = req.query.status === undefined ? 'all' : req.query.status;
+        const sort = req.query.sort === undefined ? 'manual' : req.query.sort;
+        const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
-        const query = { user: req.userId };
-        
-        let tasksQuery = Task.find(query).sort({ order: 1, createdAt: -1 });
-        
-        if (limit > 0) {
-            tasksQuery = tasksQuery.skip(skip).limit(limit);
+        if (!page || page > MAX_PAGE || !limit || limit > MAX_PAGE_SIZE) {
+            return res.status(400).json({ message: 'Invalid page or page size' });
+        }
+        if (!['all', 'pending', 'completed'].includes(status)) {
+            return res.status(400).json({ message: 'Invalid task status filter' });
+        }
+        if (!['manual', 'createdAt', 'dueDate', 'priority'].includes(sort)) {
+            return res.status(400).json({ message: 'Invalid task sort order' });
+        }
+        if (search.length > 100) {
+            return res.status(400).json({ message: 'Search query is too long' });
         }
 
-        const tasks = await tasksQuery;
-        const total = await Task.countDocuments(query);
-        const totalCompleted = await Task.countDocuments({ ...query, status: 'completed' });
+        const userFilter = { user: req.userId };
+        const resultFilter = getTaskFilter(req.userId, status, search);
+        const skip = (page - 1) * limit;
+        const [total, totalCompleted, filteredTotal] = await Promise.all([
+            Task.countDocuments(userFilter),
+            Task.countDocuments({ ...userFilter, status: 'completed' }),
+            Task.countDocuments(resultFilter),
+        ]);
 
-        res.status(200).json({
+        let tasks;
+        if (sort === 'priority' || sort === 'dueDate') {
+            const rankField = sort === 'priority' ? 'priorityRank' : 'dueDateRank';
+            const rankExpression = sort === 'priority'
+                ? {
+                    $switch: {
+                        branches: [
+                            { case: { $eq: ['$priority', 'high'] }, then: 3 },
+                            { case: { $eq: ['$priority', 'medium'] }, then: 2 },
+                            { case: { $eq: ['$priority', 'low'] }, then: 1 },
+                        ],
+                        default: 0,
+                    },
+                }
+                : { $cond: [{ $ifNull: ['$dueDate', false] }, 0, 1] };
+            const sortOrder = sort === 'priority'
+                ? { [rankField]: -1, createdAt: -1, _id: 1 }
+                : { [rankField]: 1, dueDate: 1, createdAt: -1, _id: 1 };
+            tasks = await Task.aggregate([
+                {
+                    $match: {
+                        ...resultFilter,
+                        user: new mongoose.Types.ObjectId(req.userId),
+                    },
+                },
+                { $addFields: { [rankField]: rankExpression } },
+                { $sort: sortOrder },
+                { $skip: skip },
+                { $limit: limit },
+                { $project: { [rankField]: 0 } },
+            ]);
+        } else {
+            const sortOrder = sort === 'createdAt'
+                ? { createdAt: -1, _id: 1 }
+                : { order: 1, createdAt: -1, _id: 1 };
+            tasks = await Task.find(resultFilter)
+                .sort(sortOrder)
+                .skip(skip)
+                .limit(limit)
+                .lean();
+        }
+
+        return res.status(200).json({
             tasks,
             total,
             totalCompleted,
+            filteredTotal,
             page,
-            pages: limit > 0 ? Math.ceil(total / limit) : 1
+            pages: Math.max(1, Math.ceil(filteredTotal / limit)),
         });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Failed to retrieve tasks', { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: 'Server error' });
     }
 };
 
-// @desc    Create a task
-// @route   POST /api/tasks
-// @access  Private
 const createTask = async (req, res) => {
     try {
-        const { title, description, priority, category, dueDate } = req.body;
-        
-        if (!title) {
-            return res.status(400).json({ message: 'Please add a title' });
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+            return res.status(400).json({ message: 'Invalid task payload' });
         }
+        const { title, description, priority, category, dueDate } = req.body;
+        if (typeof title !== 'string' || !title.trim() || title.trim().length > 200) {
+            return res.status(400).json({ message: 'Please add a valid title' });
+        }
+        if (description !== undefined && (typeof description !== 'string' || description.length > 2000)) {
+            return res.status(400).json({ message: 'Invalid description' });
+        }
+        if (priority !== undefined && !TASK_PRIORITIES.includes(priority)) {
+            return res.status(400).json({ message: 'Invalid priority' });
+        }
+        if (category !== undefined && (typeof category !== 'string' || category.trim().length > 100)) {
+            return res.status(400).json({ message: 'Invalid category' });
+        }
+        if (
+            dueDate !== undefined &&
+            dueDate !== null &&
+            (typeof dueDate !== 'string' || Number.isNaN(Date.parse(dueDate)))
+        ) {
+            return res.status(400).json({ message: 'Invalid due date' });
+        }
+
+        const firstTask = await Task.findOne({
+            user: req.userId,
+            status: { $ne: 'completed' },
+        }).sort({ order: 1 }).select('order').lean();
 
         const task = await Task.create({
-            title,
-            description,
+            title: title.trim(),
+            description: description?.trim() || '',
             priority: priority || 'medium',
-            category: category || 'General',
+            category: category?.trim() || 'General',
             dueDate: dueDate || null,
-            user: req.userId
+            order: (firstTask?.order ?? 0) - 1,
+            user: req.userId,
         });
 
-        res.status(201).json(task);
+        return res.status(201).json(task);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Failed to create task', { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: 'Server error' });
     }
 };
 
-// @desc    Update task status/details
-// @route   PUT /api/tasks/:id
-// @access  Private
 const updateTask = async (req, res) => {
     try {
-        const task = await Task.findById(req.params.id);
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid task id' });
+        }
+        if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+            return res.status(400).json({ message: 'Invalid task payload' });
+        }
 
+        const allowedFields = ['title', 'description', 'subtasks', 'status', 'priority', 'category', 'dueDate'];
+        const updates = {};
+        for (const field of Object.keys(req.body)) {
+            if (!allowedFields.includes(field)) {
+                return res.status(400).json({ message: `Field cannot be updated: ${field}` });
+            }
+            updates[field] = req.body[field];
+        }
+        if (!Object.keys(updates).length) {
+            return res.status(400).json({ message: 'No task fields provided' });
+        }
+        if (updates.title !== undefined) {
+            if (typeof updates.title !== 'string' || !updates.title.trim() || updates.title.trim().length > 200) {
+                return res.status(400).json({ message: 'Please add a valid title' });
+            }
+            updates.title = updates.title.trim();
+        }
+        if (updates.description !== undefined) {
+            if (typeof updates.description !== 'string' || updates.description.length > 2000) {
+                return res.status(400).json({ message: 'Invalid description' });
+            }
+            updates.description = updates.description.trim();
+        }
+        if (updates.priority !== undefined && !TASK_PRIORITIES.includes(updates.priority)) {
+            return res.status(400).json({ message: 'Invalid priority' });
+        }
+        if (updates.status !== undefined && !TASK_STATUSES.includes(updates.status)) {
+            return res.status(400).json({ message: 'Invalid status' });
+        }
+        if (updates.category !== undefined) {
+            if (typeof updates.category !== 'string' || updates.category.trim().length > 100) {
+                return res.status(400).json({ message: 'Invalid category' });
+            }
+            updates.category = updates.category.trim() || 'General';
+        }
+        if (updates.dueDate !== undefined && updates.dueDate !== null) {
+            if (typeof updates.dueDate !== 'string' || Number.isNaN(Date.parse(updates.dueDate))) {
+                return res.status(400).json({ message: 'Invalid due date' });
+            }
+            updates.dueDate = new Date(updates.dueDate);
+        }
+        if (updates.subtasks !== undefined) {
+            if (!Array.isArray(updates.subtasks) || updates.subtasks.length > 100) {
+                return res.status(400).json({ message: 'Invalid subtasks' });
+            }
+            for (const subtask of updates.subtasks) {
+                if (
+                    !subtask ||
+                    typeof subtask.title !== 'string' ||
+                    !subtask.title.trim() ||
+                    subtask.title.trim().length > 200 ||
+                    typeof subtask.completed !== 'boolean'
+                ) {
+                    return res.status(400).json({ message: 'Invalid subtask' });
+                }
+            }
+            updates.subtasks = updates.subtasks.map((subtask) => ({
+                title: subtask.title.trim(),
+                completed: subtask.completed,
+            }));
+        }
+
+        const task = await Task.findOneAndUpdate(
+            { _id: req.params.id, user: req.userId },
+            updates,
+            { new: true, runValidators: true }
+        );
         if (!task) {
             return res.status(404).json({ message: 'Task not found' });
         }
-
-        // Make sure the logged in user matches the task user
-        if (task.user.toString() !== req.userId) {
-            return res.status(401).json({ message: 'User not authorized' });
-        }
-
-        const updatedTask = await Task.findByIdAndUpdate(
-            req.params.id, 
-            req.body, 
-            { new: true }
-        );
-
-        res.status(200).json(updatedTask);
+        return res.status(200).json(task);
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Failed to update task', { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: 'Server error' });
     }
 };
 
-// @desc    Delete a task
-// @route   DELETE /api/tasks/:id
-// @access  Private
 const deleteTask = async (req, res) => {
     try {
-        const task = await Task.findById(req.params.id);
-
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid task id' });
+        }
+        const task = await Task.findOneAndDelete({ _id: req.params.id, user: req.userId });
         if (!task) {
             return res.status(404).json({ message: 'Task not found' });
         }
-
-        // Make sure the logged in user matches the task user
-        if (task.user.toString() !== req.userId) {
-            return res.status(401).json({ message: 'User not authorized' });
-        }
-
-        await task.deleteOne();
-
-        res.status(200).json({ id: req.params.id });
+        return res.status(200).json({ id: req.params.id });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Failed to delete task', { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: 'Server error' });
     }
 };
 
-// @desc    Reorder tasks
-// @route   PUT /api/tasks/reorder
-// @access  Private
 const reorderTasks = async (req, res) => {
     try {
-        const { tasks } = req.body; // Array of { id: string, order: number }
-        
-        if (!tasks || !Array.isArray(tasks)) {
-            return res.status(400).json({ message: 'Invalid payload. Expected tasks array.' });
+        const { status, tasks } = req.body || {};
+        if (!['pending', 'completed'].includes(status) || !Array.isArray(tasks)) {
+            return res.status(400).json({ message: 'Invalid task reorder payload' });
+        }
+        if (tasks.length > MAX_REORDER_ITEMS) {
+            return res.status(400).json({ message: 'Too many tasks to reorder at once' });
+        }
+        const ids = tasks.map((task) => task?.id);
+        if (
+            ids.some((id) => !mongoose.isValidObjectId(id)) ||
+            new Set(ids).size !== ids.length ||
+            tasks.some((task, index) => task.order !== index)
+        ) {
+            return res.status(400).json({ message: 'Invalid task reorder payload' });
         }
 
-        // Use bulkWrite for efficient bulk updating
-        const bulkOps = tasks.map((t) => ({
-            updateOne: {
-                filter: { _id: t.id, user: req.userId }, // Ensure they only update their own tasks
-                update: { order: t.order }
-            }
-        }));
-
-        if (bulkOps.length > 0) {
-            await Task.bulkWrite(bulkOps);
+        const statusFilter = status === 'completed' ? 'completed' : { $ne: 'completed' };
+        const storedTasks = await Task.find({
+            user: req.userId,
+            status: statusFilter,
+        }).select('_id').lean();
+        const storedIds = new Set(storedTasks.map((task) => task._id.toString()));
+        if (storedIds.size !== ids.length || ids.some((id) => !storedIds.has(id))) {
+            return res.status(409).json({ message: 'Task list changed; reload before reordering' });
         }
 
-        res.status(200).json({ message: 'Tasks reordered successfully' });
+        if (tasks.length) {
+            await Task.bulkWrite(tasks.map((task) => ({
+                updateOne: {
+                    filter: { _id: task.id, user: req.userId, status: statusFilter },
+                    update: { $set: { order: task.order } },
+                },
+            })));
+        }
+        return res.status(200).json({ message: 'Tasks reordered successfully' });
     } catch (error) {
-        res.status(500).json({ message: 'Server error', error: error.message });
+        console.error('Failed to reorder tasks', { name: error?.name, code: error?.code });
+        return res.status(500).json({ message: 'Server error' });
     }
-}
+};
 
 module.exports = {
     getTasks,
     createTask,
     updateTask,
     deleteTask,
-    reorderTasks
+    reorderTasks,
 };
